@@ -4,6 +4,10 @@ from rigify.rigs.limbs.super_finger import Rig as old_super_finger
 from ...chain_rigs import SimpleChainRig
 
 class Rig(SimpleChainRig, old_super_finger):
+    
+    # Extra parameters for game.super_finger
+    ik_extra_parents: list[str]
+    ik_default_parent: str
 
     def initialize(self):
         super().initialize()
@@ -11,6 +15,13 @@ class Rig(SimpleChainRig, old_super_finger):
         """ Gather and validate data about the rig.
         """
         self.enable_scale = False
+
+        self.ik_extra_parents = [
+            name.strip()
+            for name in self.params.ik_extra_parents.split(',')
+            if name.strip()
+        ]
+        self.ik_default_parent = self.params.ik_default_parent.strip()
     
 
     def rig_deform_bone(self, i, deform, org):
@@ -19,7 +30,22 @@ class Rig(SimpleChainRig, old_super_finger):
         else:
             self.make_constraint(deform, 'COPY_LOCATION', org)
             self.make_constraint(deform, 'COPY_ROTATION', org)
+    
+    def build_ik_parent_switch(self, pbuilder):
+        super().build_ik_parent_switch(pbuilder)
 
+        pbuilder.amend_child(
+            self, self.bones.ctrl.ik,
+            extra_parents=self.ik_extra_parents,
+        )
+
+        if self.ik_default_parent:
+            pbuilder.amend_child(
+                self, self.bones.ctrl.ik,
+                select_parent=self.ik_default_parent,
+                select_tags=[],
+            )
+            
     @classmethod
     def add_parameters(self, params):
         """ Add the parameters of this rig type to the
@@ -27,6 +53,16 @@ class Rig(SimpleChainRig, old_super_finger):
         """
         super().add_parameters(params)
         
+        params.ik_extra_parents = bpy.props.StringProperty(
+            name="IK Extra Parents",
+            default="",
+            description="Comma-separated bone names to allow as IK parents",
+        )
+        params.ik_default_parent = bpy.props.StringProperty(
+            name="IK Default Parent",
+            default="",
+            description="Bone name to use as the default IK parent",
+        )
 
     @classmethod
     def parameters_ui(self, layout, params):
@@ -35,7 +71,9 @@ class Rig(SimpleChainRig, old_super_finger):
         super().parameters_ui(layout, params)
 
         r = layout.row()
-
+        if params.make_extra_ik_control:
+            layout.prop(params, "ik_extra_parents")
+            layout.prop(params, "ik_default_parent")
 
 
 def create_sample(obj):

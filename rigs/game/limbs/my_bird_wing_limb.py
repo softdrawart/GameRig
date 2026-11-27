@@ -169,5 +169,8 @@ class Rig(RearPawRig):
         bone.lock_scale = (True, True, True)
 
     def get_ik_output_chain(self):
-            tail = [self.bones.mch.ik_heel2] if self.use_heel2 else []
-            return [self.get_ik_chain_base(), self.bones.mch.ik_end, self.bones.ctrl.extra_palm] + tail
+        tail = [self.bones.mch.ik_heel2] if self.use_heel2 else []
+        return [self.get_ik_chain_base(), self.bones.mch.ik_end, self.bones.ctrl.extra_palm] + tail
+
+    def parent_fk_control_bone(self, i: int, ctrl: str, prev: str, _org: str, parent_mch: str | None):
+        super().parent_fk_control_bone(i, ctrl, prev, _org, parent_mch)
