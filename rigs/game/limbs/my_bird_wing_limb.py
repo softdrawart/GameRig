@@ -3,7 +3,7 @@ from rigify.base_rig import stage
 from .rear_paw import Rig as RearPawRig
 from rigify.rigs.limbs.limb_rigs import BaseLimbRig, SegmentEntry
 from rigify.utils.naming import make_derived_name
-from rigify.utils.widgets_basic import create_limb_widget, create_circle_widget
+from rigify.utils.widgets_basic import create_limb_widget
 from rigify.utils.bones import align_bone_x_axis, align_bone_z_axis, compute_chain_x_axis, flip_bone, put_bone
 from rigify.utils.widgets import create_registered_widget
 from rigify.utils.bones import align_bone_to_axis
@@ -66,11 +66,7 @@ class Rig(RearPawRig):
         pbuilder.register_parent(self, self.bones.org.main[2], exclude_self=True, tags={'limb_end'})
         
     def make_fk_control_widget(self, i, ctrl):
-        # Safely assign FK widgets without relying on the now-disabled toe_bone_index
-        if i < 2:
-            create_limb_widget(self.obj, ctrl)
-        else:
-            create_circle_widget(self.obj, ctrl, radius=0.4, head_tail=0.0)
+        create_limb_widget(self.obj, ctrl)
 
     def prepare_bones(self):
         # Override to prevent pawRig from attempting to align a 4th bone

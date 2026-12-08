@@ -28,6 +28,7 @@ class Rig(ConnectingChainRig, RelinkConstraintsMixin):
     min_chain_length = 1
     create_tweaks: bool
     create_ctrl: bool
+    make_deforms: bool
 
     class MchBones(ConnectingChainRig.MchBones):
         rot: str
@@ -47,6 +48,7 @@ class Rig(ConnectingChainRig, RelinkConstraintsMixin):
         self.separate_rotation_axes = self.params.separate_rotation_axes
         self.create_tweaks = self.params.create_tweaks
         self.create_ctrl = self.params.create_ctrl
+        self.make_deforms = self.params.make_deforms
         if True not in self.copy_rotation_axes:
             self.automate = False
         else:
@@ -63,6 +65,21 @@ class Rig(ConnectingChainRig, RelinkConstraintsMixin):
         else:
             self.make_constraint(deform, 'COPY_LOCATION', org)
             self.make_constraint(deform, 'COPY_ROTATION', org)
+
+    @stage.generate_bones
+    def make_deform_chain(self):
+        if self.make_deforms:
+            super().make_deform_chain()
+
+    @stage.parent_bones
+    def parent_deform_chain(self):
+        if self.make_deforms:
+            super().parent_deform_chain()
+
+    @stage.rig_bones
+    def rig_deform_chain(self):
+        if self.make_deforms:
+            super().rig_deform_chain()
 
     ##############################
     # Control chain
@@ -235,6 +252,11 @@ class Rig(ConnectingChainRig, RelinkConstraintsMixin):
             description='Add MCH to copy Rotation from Root bone',
             default=False
         )
+        params.make_deforms = bpy.props.BoolProperty(
+            name='Deform bones',
+            description='Create deformation bones for the chain',
+            default=True
+        )
         params.create_tweaks = bpy.props.BoolProperty(
             name='create tweaks',
             description='create tweak bones',
@@ -292,6 +314,7 @@ class Rig(ConnectingChainRig, RelinkConstraintsMixin):
 
         r = layout.row()
         r.prop(params, "enable_scale")
+        layout.prop(params, "make_deforms")
         
         
 

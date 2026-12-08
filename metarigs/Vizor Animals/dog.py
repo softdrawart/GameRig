@@ -562,7 +562,7 @@ def create(obj):  # noqa
     except AttributeError:
         pass
     try:
-        pbone.rigify_parameters.auto_align_extremity = True
+        pbone.rigify_parameters.auto_align_extremity = False
     except AttributeError:
         pass
     try:
@@ -575,6 +575,14 @@ def create(obj):  # noqa
         pass
     try:
         pbone.rigify_parameters.leaf_hierarchy = False
+    except AttributeError:
+        pass
+    try:
+        pbone.rigify_parameters.segments = 1
+    except AttributeError:
+        pass
+    try:
+        pbone.rigify_parameters.bbones = 1
     except AttributeError:
         pass
     pbone = obj.pose.bones[bones['thigh.R']]
@@ -600,7 +608,7 @@ def create(obj):  # noqa
     except AttributeError:
         pass
     try:
-        pbone.rigify_parameters.auto_align_extremity = True
+        pbone.rigify_parameters.auto_align_extremity = False
     except AttributeError:
         pass
     try:
@@ -613,6 +621,14 @@ def create(obj):  # noqa
         pass
     try:
         pbone.rigify_parameters.leaf_hierarchy = False
+    except AttributeError:
+        pass
+    try:
+        pbone.rigify_parameters.segments = 1
+    except AttributeError:
+        pass
+    try:
+        pbone.rigify_parameters.bbones = 1
     except AttributeError:
         pass
     pbone = obj.pose.bones[bones['spine']]
@@ -770,6 +786,14 @@ def create(obj):  # noqa
         pbone.rigify_parameters.enable_scale = False
     except AttributeError:
         pass
+    try:
+        pbone.rigify_parameters.segments = 1
+    except AttributeError:
+        pass
+    try:
+        pbone.rigify_parameters.bbones = 1
+    except AttributeError:
+        pass
     pbone = obj.pose.bones[bones['neck2']]
     pbone.rigify_type = ''
     pbone.lock_location = (False, False, False)
@@ -822,6 +846,14 @@ def create(obj):  # noqa
         pass
     try:
         pbone.rigify_parameters.enable_scale = False
+    except AttributeError:
+        pass
+    try:
+        pbone.rigify_parameters.segments = 1
+    except AttributeError:
+        pass
+    try:
+        pbone.rigify_parameters.bbones = 1
     except AttributeError:
         pass
     pbone = obj.pose.bones[bones['tail5']]

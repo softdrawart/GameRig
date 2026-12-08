@@ -18,6 +18,14 @@ from rigify.utils.naming import (
 from rigify.utils.widgets_basic import create_circle_widget, create_limb_widget
 
 
+ROLL_AXIS_ITEMS = [
+    ('Z', '+Z Axis', 'Bone local +Z axis'),
+    ('-Z', '-Z Axis', 'Bone local -Z axis'),
+    ('X', '+X Axis', 'Bone local +X axis'),
+    ('-X', '-X Axis', 'Bone local -X axis'),
+]
+
+
 def add_single_prop_var(driver, var_name: str, target_obj, data_path: str):
     var = driver.variables.new()
     var.name = var_name
@@ -78,7 +86,9 @@ class Rig(BaseRig):
     rig_parent_bone: str
     separate_influence: bool
     outward_axis: str
+    invert_primary_roll_axis: bool
     secondary_axis: str
+    invert_secondary_roll_axis: bool
     use_secondary_push: bool
     lock_push_to_roll: bool
     collide_on_z: bool
@@ -122,7 +132,9 @@ class Rig(BaseRig):
 
         self.separate_influence = self.params.separate_influence
         self.outward_axis = self.params.outward_axis
+        self.invert_primary_roll_axis = self.params.invert_primary_roll_axis
         self.secondary_axis = self.params.secondary_axis
+        self.invert_secondary_roll_axis = self.params.invert_secondary_roll_axis
         self.use_secondary_push = self.params.use_secondary_push
         self.lock_push_to_roll = self.params.lock_push_to_roll
         self.collide_on_z = self.params.collide_on_z
@@ -218,24 +230,24 @@ class Rig(BaseRig):
             return fallback.normalized()
         return dir_xy.normalized()
 
+    def _get_primary_dir_for_chain(self, edit_bone, chain: list[str]) -> Vector:
+        """Get outward horizontal primary direction; inverts on '.B' (back) chains when enabled."""
+        primary_dir = self._get_bone_axis_xy(edit_bone, self.outward_axis, Vector((0.0, -1.0, 0.0)))
+        if self.invert_primary_roll_axis and self._is_chain_back(chain):
+            return -primary_dir
+        return primary_dir
+
     def _get_secondary_dirs_for_chain(self, edit_bone, chain: list[str], primary_dir: Vector) -> list[Vector]:
-        """Get outward horizontal secondary direction(s):
-        - Front: X- for '.L', X+ for '.R'
-        - Back ('.B'): inverted -> X+ for '.B.L', X- for '.B.R'
-        """
+        """Get outward horizontal secondary direction(s); inverts on '.R' (right) chains when enabled."""
         perp_fallback = Vector((-primary_dir.y, primary_dir.x, 0.0))
         base_sec = self._get_bone_axis_xy(edit_bone, self.secondary_axis, perp_fallback)
         chain_side = self._get_chain_side(chain)
-        is_back = self._is_chain_back(chain)
 
-        if chain_side == Side.LEFT:
-            # Front .L -> -X ; Back .B.L -> +X
-            return [base_sec if is_back else -base_sec]
-        if chain_side == Side.RIGHT:
-            # Front .R -> +X ; Back .B.R -> -X
-            return [-base_sec if is_back else base_sec]
-        # Center/un-sided bones can be pushed in either +X or -X
-        return [base_sec, -base_sec]
+        if chain_side == Side.MIDDLE:
+            return [base_sec, -base_sec]
+        if self.invert_secondary_roll_axis and chain_side == Side.RIGHT:
+            return [-base_sec]
+        return [base_sec]
 
     # ==========================================================================
     # 1. GENERATE BONES
@@ -285,11 +297,12 @@ class Rig(BaseRig):
             fwd_offset = Vector((0.0, -0.15, 0.0))
             prefix = f"_leg{idx}"
 
+            # Copy leg_org directly with z_axis=None so _rest and _dt preserve exact thigh roll
             mch.leg_rest.append(
-                self._make_mch_bone(main_org, make_derived_name(main_org, 'mch', f'{prefix}_rest'), hip, knee, world_up)
+                self._make_mch_bone(leg_org, make_derived_name(main_org, 'mch', f'{prefix}_rest'), hip, knee, None)
             )
             mch.leg_dt.append(
-                self._make_mch_bone(main_org, make_derived_name(main_org, 'mch', f'{prefix}_dt'), hip, knee, world_up)
+                self._make_mch_bone(leg_org, make_derived_name(main_org, 'mch', f'{prefix}_dt'), hip, knee, None)
             )
             mch.leg_proj.append(
                 self._make_mch_bone(main_org, make_derived_name(main_org, 'mch', f'{prefix}_proj'), hip, hip + fwd_offset, world_up)
@@ -327,8 +340,8 @@ class Rig(BaseRig):
             hem_pos = last_eb.tail.copy()
             root_org = chain[0]
 
-            # Primary outward direction (e.g. bone +Z axis)
-            primary_dir = self._get_bone_axis_xy(first_eb, self.outward_axis, Vector((0.0, -1.0, 0.0)))
+            # Primary outward direction (inverted on .B when invert_primary_roll_axis is enabled)
+            primary_dir = self._get_primary_dir_for_chain(first_eb, chain)
             bone_z = first_eb.z_axis.copy()
 
             ref_head = Vector((main_head.x, main_head.y, waist_pos.z))
@@ -337,7 +350,7 @@ class Rig(BaseRig):
                 self._make_mch_bone(root_org, make_derived_name(root_org, 'mch', '_ref'), ref_head, ref_head + primary_dir * 0.15, world_up)
             )
 
-            # Secondary outward direction(s) (front: -X on .L / +X on .R ; back '.B': +X on .B.L / -X on .B.R)
+            # Secondary outward direction(s) (inverted on .R when invert_secondary_roll_axis is enabled)
             sec_dirs = self._get_secondary_dirs_for_chain(first_eb, chain, primary_dir) if self.use_secondary_push else []
             self.col_sec_dirs.append(sec_dirs)
 
@@ -449,6 +462,7 @@ class Rig(BaseRig):
             description="Global skirt-leg collision toggle"
         )
 
+
         master_pbone["collide_spread"] = self.params.default_collide_spread
         rna_idprop_ui_create(
             master_pbone, "collide_spread",
@@ -467,7 +481,7 @@ class Rig(BaseRig):
         rna_idprop_ui_create(
             master_pbone, "secondary_push",
             default=self.params.default_secondary_push, min=0.0, max=2.0, soft_min=0.0, soft_max=2.0,
-            description="Secondary axis (front: -X on .L / +X on .R; back .B: +X on .B.L / -X on .B.R) collision push multiplier"
+            description="Secondary axis collision push multiplier"
         )
 
         master_pbone["rot_falloff"] = 0.05
@@ -475,6 +489,22 @@ class Rig(BaseRig):
             master_pbone, "rot_falloff",
             default=0.05, min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
             description="Minimum baseline offset at rest"
+        )
+
+        master_pbone["collide_threshold"] = self.params.default_collide_threshold
+        rna_idprop_ui_create(
+            master_pbone, "collide_threshold",
+            default=self.params.default_collide_threshold, min=0.0, max=1.5708, soft_min=0.0, soft_max=1.5708,
+            subtype='ANGLE',
+            description="Minimum leg rotation angle before Locked Track and Floor constraints ramp up to 1.0"
+        )
+
+        master_pbone["collide_full_angle"] = self.params.default_collide_full_angle
+        rna_idprop_ui_create(
+            master_pbone, "collide_full_angle",
+            default=self.params.default_collide_full_angle, min=0.0, max=1.5708, soft_min=0.0, soft_max=1.5708,
+            subtype='ANGLE',
+            description="Leg rotation angle at which Locked Track and Floor constraints reach 1.0 influence"
         )
 
         # Expose skirt follow & collision sliders in Rigify's N-panel UI
@@ -486,6 +516,8 @@ class Rig(BaseRig):
         panel.custom_prop(master_ctrl, "collide_dist", text="Collide Distance", slider=True)
         panel.custom_prop(master_ctrl, "secondary_push", text="Secondary Axis Push", slider=True)
         panel.custom_prop(master_ctrl, "rot_falloff", text="Rotation Falloff", slider=True)
+        panel.custom_prop(master_ctrl, "collide_threshold", text="Activation Threshold", slider=True)
+        panel.custom_prop(master_ctrl, "collide_full_angle", text="Activation Threshold (Angle)", slider=True)
 
         for org, ctrl in zip(self.bones.org.skirt, self.bones.ctrl.skirt):
             self.copy_bone_properties(org, ctrl)
@@ -521,11 +553,18 @@ class Rig(BaseRig):
                 name="Damped Track", head_tail=1.0, track_axis='TRACK_Y'
             )
 
-            self.make_constraint(
+            cns_proj = self.make_constraint(
                 mch.leg_proj[i], 'LOCKED_TRACK', mch.leg_dt[i],
                 name="Locked Track", head_tail=1.0, track_axis='TRACK_Y', lock_axis='LOCK_Z'
             )
-
+            # Ramp LOCKED_TRACK influence from 0 -> 1 once leg rotation exceeds collide_threshold
+            fcurve_proj = cns_proj.driver_add("influence")
+            drv_proj = fcurve_proj.driver
+            drv_proj.type = 'SCRIPTED'
+            drv_proj.expression = "min(1.0, max(0.0, (leg_rot - thresh) / max(0.0001, full_ang - thresh)))"
+            add_rot_diff_var(drv_proj, "leg_rot", self.obj, mch.leg_rest[i], leg_org)
+            add_single_prop_var(drv_proj, "thresh", self.obj, f'pose.bones["{master_ctrl}"]["collide_threshold"]')
+            add_single_prop_var(drv_proj, "full_ang", self.obj, f'pose.bones["{master_ctrl}"]["collide_full_angle"]')
             self.make_constraint(
                 mch.floortar[i], 'COPY_ROTATION', mch.leg_proj[i],
                 name="Copy Rotation", target_space='LOCAL', owner_space='LOCAL'
@@ -560,8 +599,9 @@ class Rig(BaseRig):
 
                 floortar_off_name = mch.floortar_off[leg_idx]
                 leg_proj_name = mch.leg_proj[leg_idx]
+                leg_rest_name = mch.leg_rest[leg_idx]
 
-                # 1. Primary axis push (e.g. Z axis)
+                # 1. Primary axis push
                 floor_types = [('FLOOR_Y', f"Floor_Y_leg{leg_idx + 1}")]
                 if self.collide_on_z:
                     floor_types.append(('FLOOR_NEGATIVE_Z', f"Floor_NegZ_leg{leg_idx + 1}"))
@@ -579,13 +619,16 @@ class Rig(BaseRig):
                     fcurve_inf = cns_flr.driver_add("influence")
                     drv_inf = fcurve_inf.driver
                     drv_inf.type = 'SCRIPTED'
-                    drv_inf.expression = "(1 - (rot_diff * (2 - falloff))) * col"
+                    drv_inf.expression = "(1 - (rot_diff * (2 - falloff))) * col * min(1.0, max(0.0, (leg_rot - thresh) / max(0.0001, full_ang - thresh)))"
 
                     add_single_prop_var(drv_inf, "col", self.obj, f'pose.bones["{master_ctrl}"]["collide"]')
                     add_single_prop_var(drv_inf, "falloff", self.obj, f'pose.bones["{master_ctrl}"]["collide_spread"]')
+                    add_single_prop_var(drv_inf, "thresh", self.obj, f'pose.bones["{master_ctrl}"]["collide_threshold"]')
+                    add_single_prop_var(drv_inf, "full_ang", self.obj, f'pose.bones["{master_ctrl}"]["collide_full_angle"]')
                     add_rot_diff_var(drv_inf, "rot_diff", self.obj, col_ref_name, leg_proj_name)
+                    add_rot_diff_var(drv_inf, "leg_rot", self.obj, leg_rest_name, leg_org)
 
-                # 2. Secondary axis push (front: -X on .L / +X on .R ; back '.B': +X on .B.L / -X on .B.R)
+                # 2. Secondary axis push
                 for sec_idx, sec_ref_name in enumerate(sec_refs):
                     sec_cns_name = (
                         f"Floor_Y_sec_leg{leg_idx + 1}"
@@ -604,12 +647,15 @@ class Rig(BaseRig):
                     fcurve_sec = cns_sec.driver_add("influence")
                     drv_sec = fcurve_sec.driver
                     drv_sec.type = 'SCRIPTED'
-                    drv_sec.expression = "(1 - (rot_diff * (2 - falloff))) * col * sec_push"
+                    drv_sec.expression = "(1 - (rot_diff * (2 - falloff))) * col * sec_push * min(1.0, max(0.0, (leg_rot - thresh) / max(0.0001, full_ang - thresh)))"
 
                     add_single_prop_var(drv_sec, "col", self.obj, f'pose.bones["{master_ctrl}"]["collide"]')
                     add_single_prop_var(drv_sec, "falloff", self.obj, f'pose.bones["{master_ctrl}"]["collide_spread"]')
                     add_single_prop_var(drv_sec, "sec_push", self.obj, f'pose.bones["{master_ctrl}"]["secondary_push"]')
+                    add_single_prop_var(drv_sec, "thresh", self.obj, f'pose.bones["{master_ctrl}"]["collide_threshold"]')
+                    add_single_prop_var(drv_sec, "full_ang", self.obj, f'pose.bones["{master_ctrl}"]["collide_full_angle"]')
                     add_rot_diff_var(drv_sec, "rot_diff", self.obj, sec_ref_name, leg_proj_name)
+                    add_rot_diff_var(drv_sec, "leg_rot", self.obj, leg_rest_name, leg_org)
 
             # Restrict displacement strictly to outward primary (+Y local) and outward secondary (+/-X local)
             if self.lock_push_to_roll:
@@ -621,15 +667,12 @@ class Rig(BaseRig):
                 elif len(sec_dirs) == 1:
                     dot = sec_dirs[0].dot(col_tar_x_xy.normalized())
                     if dot < -1e-4:
-                        # Allow only -X displacement (front .L or back .B.R)
                         use_min_x, use_max_x, min_x, max_x = False, True, 0.0, 0.0
                     elif dot > 1e-4:
-                        # Allow only +X displacement (front .R or back .B.L)
                         use_min_x, use_max_x, min_x, max_x = True, False, 0.0, 0.0
                     else:
                         use_min_x, use_max_x, min_x, max_x = True, True, 0.0, 0.0
                 else:
-                    # Center bone: allow both -X and +X outward displacement
                     use_min_x, use_max_x, min_x, max_x = False, False, 0.0, 0.0
 
                 self.make_constraint(
@@ -680,34 +723,42 @@ class Rig(BaseRig):
             description="When enabled, .L leg bones only push .L skirt bones and .R leg bones only push .R skirt bones (center/unsided skirt bones are influenced by both)"
         )
         params.default_skirt_follow = bpy.props.FloatProperty(
-            name="Default Skirt Follow",
+            name="Skirt Follow",
             default=0.0,
             min=0.0,
             max=1.0,
             subtype='FACTOR',
             description="Initial Skirt Follow value (0 = hang down under gravity while copying Z rotation from torso, 1 = follow torso fully)"
         )
+        params.default_collide_threshold = bpy.props.FloatProperty(
+            name="Activation Threshold",
+            default=0.02,
+            min=0.0,
+            max=1.5708,
+            subtype='ANGLE',
+            description="Minimum leg rotation angle (ROTATION_DIFF) before Locked Track and Floor constraints smoothly ramp up to 1.0"
+        )
         params.outward_axis = bpy.props.EnumProperty(
-            items=[
-                ('Z', '+Z Axis', 'Bone local +Z axis points outward/forward'),
-                ('-Z', '-Z Axis', 'Bone local -Z axis points outward/forward'),
-                ('X', '+X Axis', 'Bone local +X axis points outward/forward'),
-                ('-X', '-X Axis', 'Bone local -X axis points outward/forward'),
-            ],
+            items=ROLL_AXIS_ITEMS,
             name="Primary Roll Axis",
             default='Z',
             description="Primary local bone axis (from metarig roll) that pushes the skirt outward"
         )
+        params.invert_primary_roll_axis = bpy.props.BoolProperty(
+            name="Invert Primary (.B)",
+            default=False,
+            description="Invert the primary roll axis on '.B' (back) skirt bones"
+        )
         params.secondary_axis = bpy.props.EnumProperty(
-            items=[
-                ('X', '+X Axis (Front: -X .L / +X .R | Back .B: +X .L / -X .R)', 'Bone local +X axis; inverted on front .L and back .B.R bones'),
-                ('-X', '-X Axis (Front: +X .L / -X .R | Back .B: -X .L / +X .R)', 'Bone local -X axis; inverted on front .L and back .B.R bones'),
-                ('Z', '+Z Axis (Inverted on front .L and back .B.R)', 'Bone local +Z axis'),
-                ('-Z', '-Z Axis (Inverted on front .L and back .B.R)', 'Bone local -Z axis'),
-            ],
+            items=ROLL_AXIS_ITEMS,
             name="Secondary Roll Axis",
             default='X',
-            description="Secondary local bone axis for sideways push; accounts for both .L/.R and .B (back) postfixes"
+            description="Secondary local bone axis (from metarig roll) for sideways push"
+        )
+        params.invert_secondary_roll_axis = bpy.props.BoolProperty(
+            name="Invert Secondary (.R)",
+            default=False,
+            description="Invert the secondary roll axis on '.R' (right) skirt bones"
         )
         params.use_secondary_push = bpy.props.BoolProperty(
             name="Enable Secondary Axis Push",
@@ -725,21 +776,21 @@ class Rig(BaseRig):
             description="Add FLOOR_NEGATIVE_Z constraint for high-angle leg raises"
         )
         params.default_collide_dist = bpy.props.FloatProperty(
-            name="Default Collide Distance",
+            name="Collide Distance",
             default=0.22,
             min=0.0,
             max=2.0,
             description="Initial push-out distance along local Y on the master controller"
         )
         params.default_collide_spread = bpy.props.FloatProperty(
-            name="Default Collide Spread",
+            name="Collide Spread",
             default=1.0,
             min=0.0,
             max=2.0,
             description="Initial falloff spread width across adjacent skirt columns"
         )
         params.default_secondary_push = bpy.props.FloatProperty(
-            name="Default Secondary Push",
+            name="Secondary Push",
             default=1.0,
             min=0.0,
             max=2.0,
@@ -755,6 +806,14 @@ class Rig(BaseRig):
             default=True,
             description="Deformation bones will inherit the scale of their ORG bones"
         )
+        params.default_collide_full_angle = bpy.props.FloatProperty(
+            name="Activation Threshold (Angle)",
+            default=0.10,
+            min=0.0,
+            max=1.5708,
+            subtype='ANGLE',
+            description="Leg rotation angle (ROTATION_DIFF) where Locked Track and Floor constraints reach 1.0 influence"
+        )
 
     @classmethod
     def parameters_ui(cls, layout, params):
@@ -762,15 +821,23 @@ class Rig(BaseRig):
         layout.prop_search(params, "leg_bone_1", arm, "bones", text="Leg 1")
         layout.prop_search(params, "leg_bone_2", arm, "bones", text="Leg 2")
         layout.prop(params, "separate_influence")
-        layout.prop(params, "default_skirt_follow", slider=True)
         layout.prop(params, "outward_axis")
+        layout.prop(params, "invert_primary_roll_axis")
         layout.prop(params, "use_secondary_push")
         if params.use_secondary_push:
             layout.prop(params, "secondary_axis")
-            layout.prop(params, "default_secondary_push")
+            layout.prop(params, "invert_secondary_roll_axis")
         layout.prop(params, "lock_push_to_roll")
         layout.prop(params, "collide_on_z")
-        layout.prop(params, "default_collide_dist")
-        layout.prop(params, "default_collide_spread")
         layout.prop(params, "make_deform")
         layout.prop(params, "enable_scale")
+        #defaults
+        layout.label(text="Default Settings")
+        layout.prop(params, "default_collide_spread")
+        layout.prop(params, "default_collide_dist")
+        if params.use_secondary_push:
+            layout.prop(params, "default_secondary_push")
+        layout.prop(params, "default_skirt_follow", slider=True)
+        layout.prop(params, "default_collide_threshold", slider=True)
+        layout.prop(params, "default_collide_full_angle", slider=True)
+        
