@@ -1,3 +1,5 @@
+import bpy
+
 from rigify.base_rig import stage
 
 from .rear_paw import Rig as RearPawRig
@@ -170,3 +172,42 @@ class Rig(RearPawRig):
 
     def parent_fk_control_bone(self, i: int, ctrl: str, prev: str, _org: str, parent_mch: str | None):
         super().parent_fk_control_bone(i, ctrl, prev, _org, parent_mch)
+
+    @stage.rig_bones
+    def rig_mch_follow_bone(self):
+        mch = self.bones.mch.follow
+
+        self.make_constraint(mch, 'COPY_SCALE', 'root', use_make_uniform=True)
+
+        if self.use_uniform_scale:
+            self.make_constraint(
+                mch, 'COPY_SCALE', self.bones.ctrl.master,
+                use_make_uniform=True, use_offset=True, space='LOCAL'
+            )
+
+        con = self.make_constraint(
+            mch, 'COPY_ROTATION', 'root',
+            use_xyz=self.params.parent_fk_control_axes,
+        )
+
+        self.make_driver(con, 'influence', variables=[(self.prop_bone, 'FK_limb_follow')])
+
+    @classmethod
+    def add_parameters(cls, params):
+        super().add_parameters(params)
+
+        params.parent_fk_control_axes = bpy.props.BoolVectorProperty(
+            name="Parent FK Control Follow Axes",
+            size=3,
+            description="Axes used by the parent FK control follow constraint",
+            default=(True, True, False),
+        )
+
+    @classmethod
+    def parameters_ui(cls, layout, params):
+        super().parameters_ui(layout, params)
+
+        row = layout.row(align=True)
+        row.label(text="Parent FK follow axes")
+        for index, axis in enumerate(('X', 'Y', 'Z')):
+            row.prop(params, "parent_fk_control_axes", index=index, toggle=True, text=axis)

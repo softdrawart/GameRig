@@ -45,16 +45,23 @@ class Rig(BaseRig):
         eye_lid_top: str
         eye_lid_bottom: str
         master: str
+        eye_glare: str
+        extra_eye_ctrl: str
+
+    class MchBones(TypedBoneDict):
+        eye_glare: str
+        eye_glare_follow_eye: str
 
     class DeformBones(TypedBoneDict):
         eye: str
         eye_lid_top: str
         eye_lid_bottom: str
+        eye_glare: str
 
     bones: BaseRig.ToplevelBones[
         'Rig.OrgBones', # ORG bones are now kept purely as ORG
         'Rig.CtrlBones', # Lid controllers and target controller
-        str, # Empty (MCH)
+        'Rig.MchBones',
         'Rig.DeformBones' # Explicit DEF bones generated here
     ]
 
@@ -74,7 +81,7 @@ class Rig(BaseRig):
             elif any(s in old_name.lower() for s in ('_bottom', '_down')):
                 bones.eye_lid_bottom = old_name
         return bones
-    
+
     ####################################################
     # target bone
     @stage.generate_bones
@@ -101,6 +108,74 @@ class Rig(BaseRig):
     def parent_master_bone(self):
         self.set_bone_parent(self.bones.ctrl.master, self.parent_bone)
 
+    @stage.generate_bones
+    def make_eye_glare_bones(self):
+        if not self.params.add_eye_glare:
+            return
+
+        org = self.bones.org
+        self.bones.mch.eye_glare = self.copy_bone(
+            org.eye_lid_top,
+            make_derived_name(org.eye, 'mch', suffix='_glare'),
+            parent=True,
+        )
+        self.bones.mch.eye_glare_follow_eye = self.copy_bone(
+            org.eye,
+            make_derived_name(org.eye, 'mch', suffix='_glare_follow_eye'),
+            parent=True,
+            scale=0.5,
+        )
+        self.bones.ctrl.eye_glare = self.copy_bone(
+            org.eye,
+            make_derived_name(org.eye, 'ctrl', suffix='_glare'),
+            parent=True,
+            scale=1,
+        )
+        self.bones.deform.eye_glare = self.copy_bone(
+            org.eye,
+            make_derived_name(org.eye, 'def', suffix='_glare'),
+            parent=True,
+            scale=1,
+        )
+        print(f"Created eye glare bones: {self.bones.deform.eye_glare}")
+
+    @stage.parent_bones
+    def parent_eye_glare_bones(self):
+        if not self.params.add_eye_glare:
+            return
+
+        self.set_bone_parent(self.bones.mch.eye_glare, self.bones.ctrl.master)
+        self.set_bone_parent(self.bones.mch.eye_glare_follow_eye, self.bones.mch.eye_glare)
+        self.set_bone_parent(self.bones.ctrl.eye_glare, self.bones.mch.eye_glare_follow_eye)
+
+    @stage.rig_bones
+    def rig_eye_glare_bones(self):
+        if not self.params.add_eye_glare:
+            return
+
+        self.make_constraint(
+            self.bones.mch.eye_glare,
+            'COPY_ROTATION',
+            self.bones.org.eye_lid_top,
+            use_x=True,
+            use_y=True,
+            use_z=True,
+            owner_space='LOCAL',
+            target_space='LOCAL',
+            influence=self.params.eye_glare_follow_lid_influence if hasattr(self.params, 'eye_glare_follow_lid_influence') else .5
+        )
+        self.make_constraint(
+            self.bones.mch.eye_glare_follow_eye,
+            'COPY_ROTATION',
+            self.bones.org.eye,
+            use_x=False,
+            use_y=False,
+            use_z=True,
+            owner_space='LOCAL',
+            target_space='LOCAL',
+            influence=self.params.eye_glare_follow_eye_influence if hasattr(self.params, 'eye_glare_follow_eye_influence') else .5,
+        )
+
     ####################################################
     # def/org bones   
     @stage.generate_bones
@@ -117,27 +192,49 @@ class Rig(BaseRig):
         master = self.bones.ctrl.master
         
         # Parent DEF bones to the original parent bone hierarchy
-        self.set_bone_parent(self.bones.deform.eye, parent)
-        self.set_bone_parent(self.bones.deform.eye_lid_top, parent)
-        self.set_bone_parent(self.bones.deform.eye_lid_bottom, parent)
+        for bone in self.bones.deform.values():
+            self.set_bone_parent(bone, parent)
         
         # Parent ORG bones to the master controller of the eye
-        self.set_bone_parent(self.bones.org.eye, master)
-        self.set_bone_parent(self.bones.org.eye_lid_top, master)
-        self.set_bone_parent(self.bones.org.eye_lid_bottom, master)
+        for bone in self.bones.org.values():
+            self.set_bone_parent(bone, master)
 
         # Clean hierarchies safely against the new deform bones
-        self.clean_def_hierarchy(self.bones.deform.eye)
-        self.clean_def_hierarchy(self.bones.deform.eye_lid_top)
-        self.clean_def_hierarchy(self.bones.deform.eye_lid_bottom)
+        for bone in self.bones.deform.values():
+            self.clean_def_hierarchy(bone)
 
     @stage.rig_bones
     def rig_deform_bones(self):
         # Tie DEF transforms securely to ORG bones
-        self.make_constraint(self.bones.deform.eye, 'COPY_TRANSFORMS', self.bones.org.eye)
+        if self.params.add_extra_eye_ctrl:
+            self.make_constraint(self.bones.deform.eye, 'COPY_TRANSFORMS', self.bones.ctrl.extra_eye_ctrl)
+        else:
+            self.make_constraint(self.bones.deform.eye, 'COPY_TRANSFORMS', self.bones.org.eye)
+
         self.make_constraint(self.bones.deform.eye_lid_top, 'COPY_TRANSFORMS', self.bones.org.eye_lid_top)
         self.make_constraint(self.bones.deform.eye_lid_bottom, 'COPY_TRANSFORMS', self.bones.org.eye_lid_bottom)
+        self.make_constraint(self.bones.deform.eye_glare, 'COPY_TRANSFORMS', self.bones.ctrl.eye_glare)
 
+    ####################################################
+    # make extra eye control
+    @stage.generate_bones
+    def make_extra_eye_ctrl_bone(self):
+        if not self.params.add_extra_eye_ctrl:
+            return
+
+        org = self.bones.org
+        self.bones.ctrl.extra_eye_ctrl = self.copy_bone(
+            org.eye,
+            make_derived_name(org.eye, 'ctrl', suffix='_ball'),
+            parent=True,
+            scale=1.0,
+        )
+    @stage.parent_bones
+    def parent_extra_eye_ctrl_bone(self):
+        if not self.params.add_extra_eye_ctrl:
+            return
+
+        self.set_bone_parent(self.bones.ctrl.extra_eye_ctrl, self.bones.org.eye)
     ####################################################
     # eye_lid bones 
     @stage.generate_bones
@@ -247,13 +344,30 @@ class Rig(BaseRig):
             pbone.lock_location = [True]*2 + [False]
             pbone.lock_scale = [True]*3
 
+        if self.params.add_extra_eye_ctrl:
+            pbone = self.get_bone(self.bones.ctrl.extra_eye_ctrl)
+            pbone.lock_location = [True]*3
+            pbone.lock_scale = [True]*3
+
     def generate_widgets(self):
         bones = self.bones.ctrl.eye_lid_top, self.bones.ctrl.eye_lid_bottom, self.bones.ctrl.target, self.bones.ctrl.master
+        if self.params.add_eye_glare:
+            bone = self.bones.ctrl.eye_glare
+            create_registered_widget(self.obj, bone, 'bone')
         for bone in bones:
             create_registered_widget(self.obj, bone, 'circle')
+
+        if self.params.add_extra_eye_ctrl:
+            bone = self.bones.ctrl.extra_eye_ctrl
+            create_registered_widget(self.obj, bone, 'circle', radius=1.0, head_tail=1.0)
     
     @classmethod
     def add_parameters(cls, params):
+        params.add_eye_glare = bpy.props.BoolProperty(
+            name='Add Eye Glare Control',
+            default=False,
+            description='Create a control for moving glare across the eye',
+        )
         params.angleMax = bpy.props.FloatProperty(
             name='angleMax',
             default=20,
@@ -264,21 +378,48 @@ class Rig(BaseRig):
             default=-0.04,
             description='Location for minimum eyelid control Opening'
         )
+        params.eye_glare_follow_eye_influence = bpy.props.FloatProperty(
+            name='Eye Glare Follow Eye Influence',
+            default=0.5,
+            soft_min=0.0,
+            soft_max=1.0,
+            description='Influence of the eye glare follow constraint on the eye glare bone'
+        )
+        params.eye_glare_follow_lid_influence = bpy.props.FloatProperty(
+            name='Eye Glare Follow Lid Influence',
+            default=0.5,
+            soft_min=0.0,
+            soft_max=1.0,
+            description='Influence of the eye glare follow constraint on the eye glare bone'
+        )
+        params.add_extra_eye_ctrl = bpy.props.BoolProperty(
+            name='Add Extra Eye Control',
+            default=False,
+            description='Create an extra control for the eye, useful for additional animation control'
+        )
     
     @classmethod
     def parameters_ui(cls, layout, params):
+        layout.prop(params, 'add_extra_eye_ctrl')
+        layout.prop(params, 'add_eye_glare')
+        if params.add_eye_glare:
+            r = layout.box()
+            r.prop(params, 'eye_glare_follow_eye_influence')
+            r.prop(params, 'eye_glare_follow_lid_influence')
         r = layout.row()
         r.prop(params, 'angleMax')
         r.prop(params, 'targetMin')
+        
 
 ####################################################
 # Cluster rig
 class EyeClusterControl(GeneratorPlugin, BaseRigMixin):
-    rig_list: list[Rig] = []
+    rig_list: list[Rig]
     master_bone: str
 
     def __init__(self, generator: BaseGenerator):
         super().__init__(generator)
+        self.rig_list = []
 
     def register_rig(self, rig: Rig):
         if isinstance(rig, Rig):

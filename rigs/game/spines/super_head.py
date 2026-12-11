@@ -8,8 +8,55 @@ class Rig(BaseHeadTailRig, super_head):
     """
     Head rig with long neck support and connect option.
     """
-    
-    pass
+
+    def rig_mch_rotation_bone(self, mch, prop_name, copy_scale):
+        if prop_name == 'neck_follow':
+            use_xyz = self.params.neck_follow_axes
+        elif prop_name == 'head_follow':
+            use_xyz = self.params.head_follow_axes
+        else:
+            return super().rig_mch_rotation_bone(mch, prop_name, copy_scale)
+
+        con = self.make_constraint(
+            mch, 'COPY_ROTATION', self.follow_bone, use_xyz=use_xyz,
+        )
+        self.make_driver(
+            con, 'influence',
+            variables=[(self.prop_bone, prop_name)], polynomial=[1, -1],
+        )
+
+        if copy_scale:
+            self.make_constraint(mch, 'COPY_SCALE', self.follow_bone)
+
+    @classmethod
+    def add_parameters(cls, params):
+        super().add_parameters(params)
+
+        params.neck_follow_axes = bpy.props.BoolVectorProperty(
+            name="Neck Follow Axes",
+            size=3,
+            description="Axes used by the neck rotation follow constraint",
+            default=(True, True, False),
+        )
+        params.head_follow_axes = bpy.props.BoolVectorProperty(
+            name="Head Follow Axes",
+            size=3,
+            description="Axes used by the head rotation follow constraint",
+            default=(True, True, False),
+        )
+
+    @classmethod
+    def parameters_ui(cls, layout, params):
+        super().parameters_ui(layout, params)
+
+        for label, prop_name in (
+            ("Neck follow axes", "neck_follow_axes"),
+            ("Head follow axes", "head_follow_axes"),
+        ):
+            row = layout.row(align=True)
+            row.label(text=label)
+            for index, axis in enumerate(('X', 'Y', 'Z')):
+                row.prop(params, prop_name, index=index, toggle=True, text=axis)
 
 
 def create_sample(obj, *, parent=None):

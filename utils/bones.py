@@ -1,7 +1,7 @@
 import bpy
 
 from rigify.utils.bones import BoneUtilityMixin as old_BoneUtilityMixin
-from rigify.utils.naming import choose_derived_bone
+from rigify.utils.naming import DEF_PREFIX, choose_derived_bone
 
 
 class BoneUtilityMixin(old_BoneUtilityMixin):
@@ -19,6 +19,9 @@ class BoneUtilityMixin(old_BoneUtilityMixin):
             self.generator.disable_auto_parent(bone_name)
 
     def find_derived_def_target(self, old_target):
+        if old_target.startswith(DEF_PREFIX):
+            return old_target
+        
         result = None
         while old_target:
             result = choose_derived_bone(self.generator, old_target, 'def')

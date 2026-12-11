@@ -5,6 +5,7 @@ from rigify.utils.misc import verify_armature_obj
 from rigify.utils.rig import get_rigify_type
 
 from .utils.ui import is_gamerig_metarig
+from .operators.find_metarig import find_gamerig_target_rig
 from .operators.upgrade_metarig_types import outdated_types as outdated_game_types
 
 def draw_gamerig_rigify_button(self, context):
@@ -18,6 +19,13 @@ def draw_gamerig_rigify_button(self, context):
         return
         
     layout.operator("pose.gamerig_generate", text="Generate GameRig", icon='GHOST_ENABLED')
+
+    if find_gamerig_target_rig(obj, C.scene) is not None:
+        layout.operator(
+            "pose.gamerig_find_rig",
+            text="Switch to Generated Rig",
+            icon='POSE_HLT',
+        )
 
 
     show_upgrade_game_face = False
@@ -85,8 +93,28 @@ class VIEW3D_PT_gamerig_preferences(bpy.types.Panel):
         split.operator("script.reload", text="Reload Scripts", icon='FILE_REFRESH')
         
 
+class DATA_PT_gamerig_metarig(bpy.types.Panel):
+    bl_label = "GameRig Metarig"
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = "data"
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return obj is not None and obj.type == 'ARMATURE' and 'rig_id' in obj.data
+
+    def draw(self, context):
+        self.layout.operator(
+            "pose.gamerig_find_metarig",
+            text="Find Metarig",
+            icon='VIEWZOOM',
+        )
+
+
 classes = [
     VIEW3D_PT_gamerig_preferences,
+    DATA_PT_gamerig_metarig,
 ]
 
 
